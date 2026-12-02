@@ -58,7 +58,7 @@ Na verdade observada, todas as 63 semanas têm US e as 56 folhas disponíveis (z
 
 ## Relação com resultados anteriores e limites
 
-D29 já registrava que a média de US podia melhorar enquanto a cobertura das folhas piorava no painel bruto de oito forecasters. D31 encontrou pioras de score US para COVIDhub e SARIMA com MinT(Shrink) e ausência de benefício geral nas folhas. A heterogeneidade por modelo e nível em v2 restringe a generalização dessas direções. D15 continua aplicável à verdade final revisada e ao uso de informação futura na escala da taxa de aprendizado do PI original. As relações observadas só descrevem este painel, janela e configuração. [Painel anterior](panel-leaves-v1.md) · [Benchmark v1](model-benchmarks-v1.md) · [Decisões D15, D29 e D31](../protocol-decisions.md)
+D29 já registrava que a média de US podia melhorar enquanto a cobertura das folhas piorava no painel bruto de oito forecasters. D31 encontrou pioras de score US para COVIDhub e SARIMA com MinT(Shrink) e ausência de benefício geral nas folhas. A heterogeneidade por modelo e nível em v2 restringe a generalização dessas direções. Todo o painel usa a verdade final revisada. Segundo D15, tanto o PI original quanto o PI normalizado usam informação futura na janela interna que determina a taxa de aprendizado adaptativa do integrador. O PI normalizado fixa a escala externa a partir do prefixo de calibração e mantém essa janela interna. As relações observadas só descrevem este painel, janela e configuração. [Painel anterior](panel-leaves-v1.md) · [Benchmark v1](model-benchmarks-v1.md) · [Decisões D15, D29 e D31](../protocol-decisions.md)
 
 ## Reprodução
 
