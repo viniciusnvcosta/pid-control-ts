@@ -1,7 +1,9 @@
 # Model Benchmarks v2 Resumable CUDA Execution Design
 
-**Date:** 2026-10-23  
-**Status:** Proposed prospective amendment; implementation and relaunch require approval  
+**Date:** 2026-10-23
+
+**Status:** Proposed prospective amendment; implementation and relaunch require approval
+
 **Amends:** `2026-10-22-probabilistic-model-benchmarks-v2-design.md`, sections 7 and 9
 
 ## Intent

@@ -41,9 +41,9 @@ Para QR-L1, a penalidade inferior sobe 0,3482 e a superior 0,2624 nas folhas, ap
 
 ## Que coerência pode ser medida?
 
-Para cada quantil marginal calculamos US menos a soma das 56 folhas. Na janela comum, as previsões de base coincidem com o braço bruto sem reconciliação. As 2.016 combinações de modelo, reconciliador e semana têm evidência registrada antes e depois do reparo. Resíduos ausentes permanecem indefinidos. A tabela mostra máximos absolutos em unidades do alvo, em 504 origens modelo-semana por reconciliador. [Resíduos semanais de quantis](model-benchmarks-v2-diagnostics/hierarchy_quantile_residuals.csv)
+Para cada quantil marginal calculamos US menos a soma das 56 folhas. Na janela comum, as previsões de base coincidem com o braço bruto sem reconciliação. As 2.016 combinações de modelo, reconciliador e semana têm resíduos registrados antes e depois do reparo da etapa de reconciliação. Na linha de base (`none`), as duas medições já incorporam os reparos feitos na geração dos quantis. Resíduos ausentes permanecem indefinidos. A tabela mostra máximos absolutos em unidades do alvo, em 504 origens modelo-semana por reconciliador. [Resíduos semanais de quantis](model-benchmarks-v2-diagnostics/hierarchy_quantile_residuals.csv)
 
-| Reconciliador | Antes, q10 / q50 / q90 | Depois, q10 / q50 / q90 |
+| Reconciliador | Pré-reparo da reconciliação, q10 / q50 / q90 | Pós-reparo da reconciliação, q10 / q50 / q90 |
 |---|---:|---:|
 | Base (none) | 10.581 / 7.909 / 10.789 | 10.581 / 7.909 / 10.789 |
 | Bottom-up | <10⁻⁹ nos três | <10⁻⁹ nos três |

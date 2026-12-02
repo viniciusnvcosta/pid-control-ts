@@ -16,7 +16,7 @@ source_artifacts:
 
 # Benchmark v2: o que melhorou em relação a v1
 
-**V2 melhora a instrumentação, reduz o custo excessivo do PI original e amplia a qualidade dos candidatos gerados, mas não supera o COVIDhub nem demonstra um benefício geral da reconciliação.** O Transformer tem o menor score bruto entre os modelos gerados (3,7062), cerca de 5,0% abaixo do melhor gerado de v1 (DeepAR, 3,9008). Ainda assim, seu score é 50,5% maior que o do COVIDhub (2,4619). O PI normalizado reduz o score em 53,5%–69,9% frente ao PI original dentro de v2, mas aumenta o score em todos os oito modelos frente às previsões brutas sem reconciliação. A única melhora de score atribuível à reconciliação com suporte no bloco principal é pequena e específica ao Prophet já submetido a PI normalizado.
+**V2 melhora a instrumentação, reduz o custo excessivo do PI original e amplia a qualidade dos candidatos gerados, mas não supera o COVIDhub nem demonstra um benefício geral da reconciliação.** O Transformer tem o menor score bruto entre os modelos gerados (3,7062), cerca de 5,0% abaixo do melhor gerado de v1 (DeepAR, 3,9008). Ainda assim, seu score é 50,5% maior que o do COVIDhub (2,4619). O PI normalizado reduz o score em 53,5%–69,9% frente ao PI original dentro de v2, mas aumenta o score em todos os oito modelos frente às previsões brutas sem reconciliação. A única melhora de score atribuível à reconciliação com suporte no bloco principal é pequena e específica ao Prophet quando a reconciliação MinT da mediana precede o PI normalizado.
 
 Esta análise de resultados atende ao pedido de comparação de 2026-10-25. O [registro de readiness](model-benchmarks-v2-protocol-readiness.md) permanece um registro técnico: sua aprovação, os testes e a publicação não constituíam aprovação prévia de uma conclusão científica. As interpretações abaixo são exploratórias, condicionais a esta execução e às limitações D15. Nenhuma configuração, semente, regra de avaliação ou saída do experimento foi alterada.
 
@@ -107,7 +107,7 @@ Conjuntos vazios continuam visíveis: há **1.542 linhas com `lo > hi`**, das qu
 
 O contraste C−A (`mint_median` versus `none`, ambos raw) não tem suporte após Holm para nenhum dos dois endpoints em nenhum modelo no bloco principal. A redução de erro marginal do COVIDhub, −0,0109, tem IC pontual [−0,0175; −0,0021], mas p=0,329835: o intervalo pontual não substitui a decisão ajustada.
 
-Com PI normalizado já aplicado, os contrastes de score D−B no bloco 8 são:
+O braço D reconcilia a mediana antes de aplicar o PI normalizado. O braço B aplica o mesmo controlador diretamente à base. A tabela apresenta os contrastes de score D−B no bloco 8.
 
 | Modelo | D−B | IC pontual 95% | p Holm |
 |---|---:|---:|---:|
