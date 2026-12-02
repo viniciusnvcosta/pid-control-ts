@@ -20,6 +20,8 @@ source_artifacts:
 
 Esta análise de resultados atende ao pedido de comparação de 2026-10-25. O [registro de readiness](model-benchmarks-v2-protocol-readiness.md) permanece um registro técnico: sua aprovação, os testes e a publicação não constituíam aprovação prévia de uma conclusão científica. As interpretações abaixo são exploratórias, condicionais a esta execução e às limitações D15. Nenhuma configuração, semente, regra de avaliação ou saída do experimento foi alterada.
 
+O [diagnóstico pós-hoc de PI, hierarquia e reparos](model-benchmarks-v2-diagnostics.md) detalha os componentes do score e as diferenças entre estados/DC e US.
+
 ## 1. Perguntas e hipóteses avaliadas
 
 | Pergunta | Evidência observada | Conclusão neste benchmark |
