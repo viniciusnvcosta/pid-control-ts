@@ -1,0 +1,36 @@
+# ABOUTME: Runs software checks on pull requests targeting develop or main.
+# ABOUTME: Uses versioned fixtures and the project's default pytest marker exclusions.
+name: Software CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  software:
+    name: Ruff and CPU unit and end-to-end tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      MPLBACKEND: Agg
+      CUDA_VISIBLE_DEVICES: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.19"
+          enable-cache: false
+      - name: Install locked dependencies
+        run: |
+          df -h .
+          uv sync --locked --group dev --python 3.11.13
+      - name: Check lint and formatting
+        run: |
+          paths=(src scripts tests/unit tests/integration tests/e2e tests/helpers.py tests/conftest.py)
+          uv run --no-sync ruff check "${paths[@]}"
+          uv run --no-sync ruff format --check "${paths[@]}"
+      - name: Run unit and end-to-end tests on versioned fixtures
+        run: uv run --no-sync pytest -q tests/unit tests/e2e
