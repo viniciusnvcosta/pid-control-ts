@@ -2,6 +2,7 @@
 # ABOUTME: Uses boundary fakes to expose settings, weekly chronology, failures, and RNG preservation.
 """Local adapter contracts without invoking slow statistical backends."""
 
+from dataclasses import replace
 from importlib import import_module
 
 import numpy as np
@@ -141,11 +142,17 @@ def test_classical_native_wrapper_preserves_legacy_stream_and_paths(name):
     adapter = import_module("hcp.forecast_classical")
     legacy = import_module("hcp.forecast_models")
     settings = V2ModelSettings(n_samples=7)
+    # An exactly linear history makes the intercept and three AR lags rank deficient.
+    rng = np.random.default_rng(np.random.SeedSequence(83))
+    histories = tuple(
+        replace(h, values=h.values + rng.normal(size=len(h.values)))
+        for h in _histories()
+    )
     original = getattr(legacy, f"{name}_samples")(
-        _histories(), settings, np.random.SeedSequence(127)
+        histories, settings, np.random.SeedSequence(127)
     )
     prediction = getattr(adapter, f"{name}_prediction")(
-        _histories(), settings, np.random.SeedSequence(127)
+        histories, settings, np.random.SeedSequence(127)
     )
     np.testing.assert_array_equal(prediction.samples, original)
     assert prediction.nodes == ("bb", "aa")
