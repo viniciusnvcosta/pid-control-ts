@@ -85,6 +85,20 @@ def _result() -> BenchmarkResult:
     )
 
 
+@pytest.mark.parametrize("design", ["us", "panel"])
+def test_design_specific_writer_refuses_v2_before_creating_output(
+    tmp_path, monkeypatch, design
+):
+    cfg = run_module.load_config(Path("configs/model_benchmarks_v2.toml"))
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match=f"requires design '{design}'"):
+        if design == "us":
+            run_module.write_artifacts(cfg, None, "datahash")
+        else:
+            run_module.write_panel_artifacts(cfg, None, pd.DataFrame(), "datahash")
+    assert not cfg.output_dir.exists()
+
+
 def test_legacy_writer_refuses_v2_before_staging(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
     monkeypatch.setattr(

@@ -241,8 +241,11 @@ def write_artifacts(
     """Write tables, figures and the manifest to ``output_dir / run_id``.
 
     Raises:
+        ValueError: If the configuration uses a design other than us.
         FileExistsError: If the run directory already exists.
     """
+    if cfg.design != "us":
+        raise ValueError("write_artifacts requires design 'us'")
     out = cfg.output_dir / cfg.run_id
     out.mkdir(parents=True, exist_ok=False)
     result.intervals.to_parquet(out / "intervals.parquet", index=False)
@@ -304,9 +307,12 @@ def write_panel_artifacts(
     """Stage panel artifacts, then publish them together at ``output_dir / run_id``.
 
     Raises:
+        ValueError: If the configuration uses a design other than panel.
         FileExistsError: If the run directory already exists.
         OSError: If atomic no-replace publication is unavailable or fails.
     """
+    if cfg.design != "panel":
+        raise ValueError("write_panel_artifacts requires design 'panel'")
     out = cfg.output_dir / cfg.run_id
     if out.exists():
         raise FileExistsError(f"{out} exists; choose a new run_id")
