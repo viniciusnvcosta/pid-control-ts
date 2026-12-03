@@ -5,11 +5,13 @@
 import importlib
 import importlib.util
 import warnings
+from collections import Counter
 from dataclasses import replace
 
 import numpy as np
 import pytest
 import torch
+from lightning_fabric.utilities.data import suggested_max_num_workers
 
 from hcp.benchmark_batch import NeuralExecution
 from hcp.forecast_types import PreparedHistory, V2ModelSettings
@@ -20,23 +22,24 @@ from hcp.forecast_validation import neural_split
 def _dependency_warnings():
     records = []
     yield records
-    assert len(records) == 32
-    environment_warnings = {
-        "Can't initialize NVML",
+    counts = Counter(str(warning.message) for warning in records)
+    device_count = counts.pop("Can't initialize NVML", 0) + counts.pop(
         "GPU available but not used. You can set it by doing `Trainer(accelerator='gpu')`.",
+        0,
+    )
+    assert device_count in (0, 8)
+    expected = {
+        "You defined a `validation_step` but have no `val_dataloader`. Skipping val loop.": 8,
+        "`isinstance(treespec, LeafSpec)` is deprecated, use `isinstance(treespec, TreeSpec) and treespec.is_leaf()` instead.": 8,
     }
-    messages = {
-        "reviewed device availability warning"
-        if str(warning.message) in environment_warnings
-        else str(warning.message)
-        for warning in records
-    }
-    assert messages == {
-        "reviewed device availability warning",
-        "You defined a `validation_step` but have no `val_dataloader`. Skipping val loop.",
-        "`isinstance(treespec, LeafSpec)` is deprecated, use `isinstance(treespec, TreeSpec) and treespec.is_leaf()` instead.",
-        "The 'train_dataloader' does not have many workers which may be a bottleneck. Consider increasing the value of the `num_workers` argument` to `num_workers=7` in the `DataLoader` to improve performance.",
-    }
+    workers = suggested_max_num_workers(local_world_size=1)
+    if workers > 1:
+        expected[
+            "The 'train_dataloader' does not have many workers which may be a bottleneck. "
+            "Consider increasing the value of the `num_workers` argument` to "
+            f"`num_workers={workers}` in the `DataLoader` to improve performance."
+        ] = 8
+    assert counts == expected
 
 
 @pytest.fixture(autouse=True)
