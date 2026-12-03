@@ -23,7 +23,10 @@ def test_quantile_tracker_matches_golden() -> None:
 
 def test_pi_controller_matches_golden() -> None:
     q = quantile_integrator_log(GOLDEN["scores"], 0.1, 0.1, 2.0, 1000.0, 4, 5)["q"]
-    np.testing.assert_array_equal(q, GOLDEN["integrator"])
+    # NumPy's SIMD log kernel can change one PI threshold by one float64 ULP.
+    expected = GOLDEN["integrator"]
+    np.testing.assert_array_max_ulp(q, expected, maxulp=1)
+    np.testing.assert_array_equal(q >= GOLDEN["scores"], expected >= GOLDEN["scores"])
 
 
 def test_saturated_integrator_matches_golden() -> None:
@@ -56,7 +59,10 @@ def test_theta_scorecaster_ahead1_matches_golden(
     )["q"]
     assert np.isfinite(q).all()
     assert len(q) == len(scores)
-    np.testing.assert_array_equal(q, GOLDEN["scorecaster_ahead1"])
+    # Fitted Theta thresholds vary by up to 3.54e-10 across BLAS/SIMD kernels.
+    expected = GOLDEN["scorecaster_ahead1"]
+    np.testing.assert_allclose(q, expected, rtol=0, atol=4e-10)
+    np.testing.assert_array_equal(q >= scores, expected >= scores)
 
 
 def test_theta_scorecaster_ahead4_matches_golden(
@@ -78,7 +84,10 @@ def test_theta_scorecaster_ahead4_matches_golden(
     )["q"]
     assert np.isfinite(q).all()
     assert len(q) == len(scores)
-    np.testing.assert_array_equal(q, GOLDEN["scorecaster_ahead4"])
+    # Fitted Theta thresholds vary by up to 3.54e-10 across BLAS/SIMD kernels.
+    expected = GOLDEN["scorecaster_ahead4"]
+    np.testing.assert_allclose(q, expected, rtol=0, atol=4e-10)
+    np.testing.assert_array_equal(q >= scores, expected >= scores)
 
 
 def test_theta_scorecaster_ahead1_applies_the_scorecast(

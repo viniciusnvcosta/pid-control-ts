@@ -1,0 +1,23 @@
+{
+  "command": "uv run --no-sync python -m scripts.analysis.model_benchmarks_v2_diagnostics",
+  "inputs": {
+    "intervals.parquet": "2b86f7668ac51d59cdcfabad4cf33d3a48a0b799d49fdaad5267995beb88b6b9",
+    "level_metrics.parquet": "9896619eba1b77a313b79324bf1daf4e785bb6bb6792158a805ff3dad953d162",
+    "metrics.parquet": "1dfef77037c26e8516fde81c1f30f26badefc420b18adaee868dcbc493e2e1df"
+  },
+  "interpretation": "Post-hoc descriptive comparisons. Signed span enters the score even for empty intervals; physical width is nonnegative. Below and above can overlap. Normalized PI changes both scale and KI.",
+  "outputs": {
+    "pi_components.png": "cdee33960215c6af3edb16a3685b90a4ea6a5fd1c53d81caefbe0fa87b4ae0e7",
+    "pi_delta_quantiles.csv": "17bc37b95590eb55bb34ed107d94c2cf232a797776f498753d6550d53619ab51",
+    "pi_levels.csv": "6314bf9a6dbef622a98f96c2d6206b44254ec6038efc5f632d17effd8a94af3c",
+    "pi_node_deltas.csv": "95b03b81c200b09024c33fd5dd93d16d117c90ee69ab11e05d04f13a023a8844",
+    "pi_nodes.csv": "3deb3dfaaa2d1e3f997ba36c0fa6f103325f52c9e3d350d4ecab99e35e952e0b",
+    "pi_observations.parquet": "83911229dc34fef2550b8332b3df683ade67cd713a0a5655d2484da5e90fce9e",
+    "pi_week_deltas.csv": "a1eec30573e7b6d3995487929fd2c0d7b07964d465f210edaa725394d38792c3",
+    "pi_weeks.csv": "420c3fcbde42ea073aff3540465f382b3e3be655161ae827cc905ae1ee998ac4"
+  },
+  "script_sha256": "e0161188299c89638043906cfa0946b7e8fc6daa27ae78acc16581afd4242884",
+  "source_manifest_sha256": "d817b687974a4d0c8561d7d353517b06720fb8731dbcae1003725f596b9b02b6",
+  "source_run_git_sha": "06eb8017e6f302825debecf0acbc65abc4b7960d",
+  "verified_artifacts": 3630
+}

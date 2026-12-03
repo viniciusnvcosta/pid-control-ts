@@ -1,0 +1,26 @@
+{
+  "command": "uv run --no-sync python -m scripts.analysis.model_benchmarks_v2_hierarchy",
+  "outputs": {
+    "hierarchy_interval_residuals.csv": "cfbda8dfefbd2fb410aaf91ddedcd80fe67cb054c22665196887db44585dde08",
+    "hierarchy_levels.csv": "37f4978a172ad871bbd0c006506020214984b713995b7857960fb8f5848703f9",
+    "hierarchy_levels.png": "e00fcb6b758b949ff2044fec079f4b8d366e6cb238b5c754cfab63cb815bd605",
+    "hierarchy_node_deltas.csv": "6ef930cd10a541ffd688e19ca6be93f62b7ea0ef9bfa62f6f6de94951e97ddaf",
+    "hierarchy_observation_deltas.parquet": "e9b6ae774f7d8af67d95c5f36b7b3f3e6c90879ac4bbb62108e383292e5818b3",
+    "hierarchy_quantile_residuals.csv": "d1b2561901541941e999e28272da5e49db4b6976f7eae0eca7755127f5a96204",
+    "hierarchy_repairs.csv": "a4fde27f3a6234105c3a59d0ea79c9a9db172ebd684a8d6e08df26f48c865888",
+    "hierarchy_truth_residuals.csv": "5953c8f90567f27e421d29e73bb0850f112794a81d2dde9c83c27567c4d61fe8",
+    "hierarchy_week_deltas.csv": "d67d9bfc66efa13fc76e29d2edaf79a3ee105c043460d7e12e74d7adeae34003",
+    "pi_components.png": "cdee33960215c6af3edb16a3685b90a4ea6a5fd1c53d81caefbe0fa87b4ae0e7",
+    "pi_delta_quantiles.csv": "17bc37b95590eb55bb34ed107d94c2cf232a797776f498753d6550d53619ab51",
+    "pi_levels.csv": "6314bf9a6dbef622a98f96c2d6206b44254ec6038efc5f632d17effd8a94af3c",
+    "pi_node_deltas.csv": "95b03b81c200b09024c33fd5dd93d16d117c90ee69ab11e05d04f13a023a8844",
+    "pi_nodes.csv": "3deb3dfaaa2d1e3f997ba36c0fa6f103325f52c9e3d350d4ecab99e35e952e0b",
+    "pi_observations.parquet": "83911229dc34fef2550b8332b3df683ade67cd713a0a5655d2484da5e90fce9e",
+    "pi_week_deltas.csv": "a1eec30573e7b6d3995487929fd2c0d7b07964d465f210edaa725394d38792c3",
+    "pi_weeks.csv": "420c3fcbde42ea073aff3540465f382b3e3be655161ae827cc905ae1ee998ac4"
+  },
+  "pi_manifest_sha256": "e73ca666a05d86b10e8948d86a106d62b79812d46333bd296b3c000bb0315fa0",
+  "script_sha256": "839b2253aa0cf820170097f0a5fc857ac213312c9343d4771b9acc31fef52e58",
+  "source_manifest_sha256": "d817b687974a4d0c8561d7d353517b06720fb8731dbcae1003725f596b9b02b6",
+  "verified_source_artifacts": 3630
+}
