@@ -49,7 +49,10 @@ def test_pi_controller_by_keyword_matches_golden() -> None:
     q = quantile_integrator_log(
         GOLDEN["scores"], 0.1, 0.1, Csat=2.0, KI=1000.0, ahead=4, T_burnin=5, data=None
     )["q"]
-    np.testing.assert_array_equal(q, GOLDEN["integrator"])
+    # NumPy's SIMD log kernel can change one PI threshold by one float64 ULP.
+    expected = GOLDEN["integrator"]
+    np.testing.assert_array_max_ulp(q, expected, maxulp=1)
+    np.testing.assert_array_equal(q >= GOLDEN["scores"], expected >= GOLDEN["scores"])
 
 
 def test_generate_scores_accepts_the_harness_sequence_block() -> None:

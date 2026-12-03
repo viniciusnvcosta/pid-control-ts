@@ -17,7 +17,7 @@ We will describe how to do so below.
 
 ## Getting Started
 
-This project requires Python 3.11.13 or newer and uses [uv](https://docs.astral.sh/uv/) for package management. To reproduce the experiments in the original paper, clone this repo, install `uv`, and run the following from the repository root. The paper configs use Prophet, which is supplied to the upstream harness without adding it to the fork's runtime dependencies.
+This project requires Python 3.11.13 or newer and uses [uv](https://docs.astral.sh/uv/) for package management. To reproduce the experiments in the original paper, clone this repo, install `uv`, and run the following from the repository root. The paper configs use Prophet, a runtime dependency installed by `uv sync`.
 
 ```bash
 uv sync
@@ -131,6 +131,11 @@ benefit:
   COVIDhub ensemble remained stronger than fixed ARIMA, SARIMA, and DeepAR-style forecasts,
   with or without MinT(Shrink), and found no general hierarchy benefit (D31).
 
+- The [v2 benchmark](docs/analysis/model-benchmarks-v2.md), published on 2026-10-24, found a small
+  state/DC score improvement for Prophet when MinT median reconciliation preceded normalized PI.
+  The [post-hoc diagnostics](docs/analysis/model-benchmarks-v2-diagnostics.md) give the score
+  breakdown by level and reproduction commands for the published bundle.
+
 ### Reproducing the fork experiments
 
 Download the same `deaths.csv` source used above to `data/deaths.csv` and verify it before
@@ -150,3 +155,42 @@ overwrite an existing run. Copy the relevant TOML file and choose a new `run_id`
 rerun. The probabilistic benchmark is CPU-heavy because ARIMA and SARIMA are refit for every
 node and weekly origin and DeepAR trains deterministically on CPU; see the development guide
 for focused checks, runtime guidance, stderr review, and artifact details.
+
+### Historical v2 launch and resume procedure
+
+The cumulative v2 exploratory benchmark is separately registered by D32 and adds Prophet,
+Transformer, local L1 quantile regression, and an enhanced DeepAR-style model. It uses four
+principal arms and two declared Holm families; prior v1 outcomes informed its design, so v2
+remains exploratory. Protocol, review, verification, and limitations are recorded in
+the [protocol and publication record](docs/analysis/model-benchmarks-v2-protocol-readiness.md). The prospective CUDA amendment
+registers neural execution on the RTX 4080 (`cuda:0`, deterministic FP32, TF32 disabled).
+Two pre-amendment attempts remain unpublished. CUDA repeatability checks passed twice;
+full physical-CUDA verification passed after the reviewed warning-fixture and formatting
+fixes; historical failed checks remain recorded in the readiness document.
+After final review, fresh full verification, and explicit launch authorization, the
+registered procedure used an interactive CUDA terminal in the execution worktree:
+
+```bash
+UV_CACHE_DIR=/tmp/model-benchmarks-v2-cuda UV_NO_SYNC=1 uv run python -m hcp.run configs/model_benchmarks_v2.toml
+```
+
+Run publication is immutable at `results/model-benchmarks-v2/`; an existing result is never
+overwritten.
+
+The fixed work directory is `results/.model-benchmarks-v2.partial/`. Immutable
+`run-state.json` binds code, inputs, config, packages, seed plan, and GPU/runtime identity;
+`batches/<model>/<origin>.batch/` holds immutable hash-validated origin forecasts and
+diagnostics. From a second terminal in the same worktree, monitor:
+
+```bash
+watch -n 5 cat results/.model-benchmarks-v2.partial/progress.json
+tail -f results/.model-benchmarks-v2.partial/runtime.jsonl
+```
+
+Resume by repeating the exact launch command from the same clean Git SHA and matching
+environment; there is no resume flag. Valid completed batches are skipped; identity or
+batch corruption stops execution. Preserve incompatible work directories outside the
+registered path. Keep `HEAD` fixed until publication and across resume: **do not commit,
+merge, rebase, pull, or checkout during execution**. The readiness record contains
+amendment/implementation SHAs, GPU identity, verification evidence, and the complete
+fresh-launch and batch contract.
