@@ -23,7 +23,6 @@ import logging
 import os
 import platform
 import re
-import shutil
 import subprocess
 import time
 import uuid
@@ -65,8 +64,9 @@ from hcp.config import (
     RunConfig,
     benchmark_configs,
     config_manifest,
-    load_config,
+    load_config,  # noqa: F401 - public re-export
     panel_config,
+    parse_config,
 )
 from hcp.data import (
     FORECASTER,
@@ -353,7 +353,7 @@ def write_benchmark_artifacts(
     forecast_diagnostics: dict,
     input_sha256: str,
 ) -> Path:
-    """Stage and atomically publish a complete model-benchmark result.
+    """Stage and atomically publish a complete v1 model-benchmark result.
 
     Args:
         cfg: Validated benchmark run configuration.
@@ -371,15 +371,7 @@ def write_benchmark_artifacts(
     if cfg.design != "benchmark" or cfg.benchmark is None:
         raise ValueError("write_benchmark_artifacts requires design 'benchmark'")
     if getattr(cfg.benchmark, "protocol_version", 1) == 2:
-        repo = Path(__file__).resolve().parents[2]
-        return _write_benchmark_v2_artifacts(
-            cfg,
-            result,
-            forecast_diagnostics,
-            input_sha256,
-            repo,
-            require_clean_git(repo),
-        )
+        raise ValueError("benchmark v2 requires the resumable CLI and verified batches")
     out = cfg.output_dir / cfg.run_id
     if out.exists():
         raise FileExistsError(f"{out} exists; choose a new run_id")
@@ -470,230 +462,201 @@ def _write_benchmark_v2_artifacts(
     repo: Path,
     initial_sha: str,
     *,
-    resume_summary: "ResumeSummary | None" = None,
+    resume_summary: "ResumeSummary",
 ) -> Path:
     """Write the v2 evidence bundle into owned staging and publish atomically."""
     out = cfg.output_dir / cfg.run_id
     if out.exists():
         raise FileExistsError(f"{out} exists; choose a new run_id")
-    staging = (
-        resume_summary.workdir
-        if resume_summary is not None
-        else out.with_name(f".{out.name}.{uuid.uuid4().hex}.partial")
-    )
-    if resume_summary is None:
-        staging.mkdir(parents=True, exist_ok=False)
-    else:
-        _verify_final_batches(resume_summary)
-        for path in staging.rglob("*"):
-            _reject_symlink_path(path)
+    staging = resume_summary.workdir
+    _verify_final_batches(resume_summary)
+    for path in staging.rglob("*"):
+        _reject_symlink_path(path)
+    validate_finite_benchmark(result)
+    tables = {
+        "base_forecasts": result.base_forecasts,
+        "intervals": result.intervals,
+        "metrics": result.metrics,
+        "level_metrics": result.level_metrics,
+        "hierarchy_contrasts": result.hierarchy_contrasts,
+        "model_contrasts": result.model_contrasts,
+        "forecast_diagnostics": result.tables.forecast_diagnostics,
+        "tuning": result.tables.tuning,
+        "quantile_repairs": result.tables.quantile_repairs,
+        "warnings": result.tables.warnings,
+    }
+    for name, frame in tables.items():
+        frame.to_parquet(staging / f"{name}.parquet", index=False)
+
+    figures_dir = staging / "figures"
+    figures_dir.mkdir(exist_ok=True)
+    figures = benchmark_figures(result, block=cfg.blocks[0], lr=cfg.lr)
     try:
-        validate_finite_benchmark(result)
-        tables = {
-            "base_forecasts": result.base_forecasts,
-            "intervals": result.intervals,
-            "metrics": result.metrics,
-            "level_metrics": result.level_metrics,
-            "hierarchy_contrasts": result.hierarchy_contrasts,
-            "model_contrasts": result.model_contrasts,
-            "forecast_diagnostics": result.tables.forecast_diagnostics,
-            "tuning": result.tables.tuning,
-            "quantile_repairs": result.tables.quantile_repairs,
-            "warnings": result.tables.warnings,
-        }
-        for name, frame in tables.items():
-            frame.to_parquet(staging / f"{name}.parquet", index=False)
+        for name, figure in figures.items():
+            figure.savefig(figures_dir / f"{name}.pdf", bbox_inches="tight")
+    finally:
+        for figure in figures.values():
+            plt.close(figure)
 
-        figures_dir = staging / "figures"
-        figures_dir.mkdir(exist_ok=True)
-        figures = benchmark_figures(result, block=cfg.blocks[0], lr=cfg.lr)
-        try:
-            for name, figure in figures.items():
-                figure.savefig(figures_dir / f"{name}.pdf", bbox_inches="tight")
-        finally:
-            for figure in figures.values():
-                plt.close(figure)
-
-        current_sha = require_clean_git(repo)
-        if current_sha != initial_sha:
-            raise RuntimeError(
-                f"Git HEAD changed during benchmark: {initial_sha} -> {current_sha}"
-            )
-        final_sha = current_sha
-        manifest = _manifest(
-            cfg,
-            input_sha256,
-            primary={},
-            seed={
-                "root_seed": cfg.root_seed,
-                "forecast": forecast_diagnostics["seed"],
-                "evaluation": {
-                    "root_seed": cfg.root_seed,
-                    "spawn_key": list(cfg.benchmark.evaluation_seed_spawn_key),
-                    "model_order": [
-                        *cfg.benchmark.models,
-                        cfg.benchmark.reference_model,
-                    ],
-                    "block_order": list(cfg.blocks),
-                },
-            },
-            diagnostics={
-                "benchmark": result.diagnostics,
-                "forecast": forecast_diagnostics,
-            },
+    current_sha = require_clean_git(repo)
+    if current_sha != initial_sha:
+        raise RuntimeError(
+            f"Git HEAD changed during benchmark: {initial_sha} -> {current_sha}"
         )
-        manifest["git_sha"] = initial_sha
-        manifest["initial_git_sha"] = initial_sha
-        manifest["final_git_sha"] = final_sha
-        manifest["git_dirty"] = False
-        manifest["protocol_id"] = "probabilistic-model-benchmarks-v2"
-        manifest["provenance"] = {
-            "config_sha256": file_sha256(repo / "configs/model_benchmarks_v2.toml"),
-            "lockfile_sha256": file_sha256(repo / "uv.lock"),
-        }
-        manifest["seed"]["streams"] = {
-            "forecast": {"spawn_key": [0], "order": list(cfg.benchmark.models)},
+    final_sha = current_sha
+    manifest = _manifest(
+        cfg,
+        input_sha256,
+        primary={},
+        seed={
+            "root_seed": cfg.root_seed,
+            "forecast": forecast_diagnostics["seed"],
             "evaluation": {
-                "spawn_key": [1],
-                "order": [*cfg.benchmark.models, cfg.benchmark.reference_model],
-                "blocks": list(cfg.blocks),
+                "root_seed": cfg.root_seed,
+                "spawn_key": list(cfg.benchmark.evaluation_seed_spawn_key),
+                "model_order": [
+                    *cfg.benchmark.models,
+                    cfg.benchmark.reference_model,
+                ],
+                "block_order": list(cfg.blocks),
             },
-        }
-        manifest["models"] = {
-            "classes": {
-                "arima": "statsmodels.tsa.arima.model.ARIMA",
-                "sarima": "statsmodels.tsa.statespace.sarimax.SARIMAX",
-                "deepar": "darts.models.RNNModel",
-                "prophet": "prophet.forecaster.Prophet",
-                "transformer": "darts.models.TransformerModel",
-                "qr_l1": "sklearn.linear_model.QuantileRegressor",
-                "deepar_enhanced": "darts.models.RNNModel with hcp.forecast_deepar.EnhancedRNNModule",
-                "covidhub": "external forecaster COVIDhub-4_week_ensemble",
+        },
+        diagnostics={
+            "benchmark": result.diagnostics,
+            "forecast": forecast_diagnostics,
+        },
+    )
+    manifest["git_sha"] = initial_sha
+    manifest["initial_git_sha"] = initial_sha
+    manifest["final_git_sha"] = final_sha
+    manifest["git_dirty"] = False
+    manifest["protocol_id"] = "probabilistic-model-benchmarks-v2"
+    manifest["seed"]["streams"] = {
+        "forecast": {"spawn_key": [0], "order": list(cfg.benchmark.models)},
+        "evaluation": {
+            "spawn_key": [1],
+            "order": [*cfg.benchmark.models, cfg.benchmark.reference_model],
+            "blocks": list(cfg.blocks),
+        },
+    }
+    manifest["models"] = {
+        "classes": {
+            "arima": "statsmodels.tsa.arima.model.ARIMA",
+            "sarima": "statsmodels.tsa.statespace.sarimax.SARIMAX",
+            "deepar": "darts.models.RNNModel",
+            "prophet": "prophet.forecaster.Prophet",
+            "transformer": "darts.models.TransformerModel",
+            "qr_l1": "sklearn.linear_model.QuantileRegressor",
+            "deepar_enhanced": "darts.models.RNNModel with hcp.forecast_deepar.EnhancedRNNModule",
+            "covidhub": "external forecaster COVIDhub-4_week_ensemble",
+        },
+        "settings": config_manifest(cfg)["benchmark"],
+        "scales": result.diagnostics.get("pi_scales", {}),
+    }
+    manifest["diagnostic_summary"] = {
+        "selected_candidates": diagnostic_records(
+            result.tables.tuning.loc[
+                result.tables.tuning.get("selected", pd.Series(dtype=bool)).fillna(
+                    False
+                )
+            ]
+        ),
+        "repairs": diagnostic_records(result.tables.quantile_repairs),
+        "warnings": diagnostic_records(result.tables.warnings),
+        "forecast_events": diagnostic_records(result.tables.forecast_diagnostics),
+    }
+    manifest["families"] = {
+        "hierarchy": {
+            "size": 96,
+            "definition": "(block, family)",
+            "members": "8 models × 2 metrics × 6 A-D contrasts",
+            "arms": {
+                "A": "none/raw",
+                "B": "none/pi_norm",
+                "C": "mint_median/raw",
+                "D": "mint_median/pi_norm",
             },
-            "settings": config_manifest(cfg)["benchmark"],
-            "scales": result.diagnostics.get("pi_scales", {}),
+            "adjustment_scope": "separate Holm family per block; no study-wide guarantee",
+        },
+        "model": {
+            "size": 56,
+            "definition": "(block, family)",
+            "members": "7 generated models × 4 matched principal arms × 2 metrics",
+            "adjustment_scope": "separate Holm family per block; no study-wide guarantee",
+        },
+    }
+    manifest["versions"].update(
+        {
+            package: importlib.metadata.version(distribution)
+            for package, distribution in {
+                "darts": "darts",
+                "torch": "torch",
+                "lightning": "pytorch-lightning",
+                "prophet": "prophet",
+                "scikit_learn": "scikit-learn",
+                "matplotlib": "matplotlib",
+                "pyarrow": "pyarrow",
+                "scipy": "scipy",
+                "seaborn": "seaborn",
+                "tqdm": "tqdm",
+            }.items()
         }
-        manifest["diagnostic_summary"] = {
-            "selected_candidates": diagnostic_records(
-                result.tables.tuning.loc[
-                    result.tables.tuning.get("selected", pd.Series(dtype=bool)).fillna(
-                        False
-                    )
-                ]
-            ),
-            "repairs": diagnostic_records(result.tables.quantile_repairs),
-            "warnings": diagnostic_records(result.tables.warnings),
-            "forecast_events": diagnostic_records(result.tables.forecast_diagnostics),
-        }
-        manifest["families"] = {
-            "hierarchy": {
-                "size": 96,
-                "definition": "(block, family)",
-                "members": "8 models × 2 metrics × 6 A-D contrasts",
-                "arms": {
-                    "A": "none/raw",
-                    "B": "none/pi_norm",
-                    "C": "mint_median/raw",
-                    "D": "mint_median/pi_norm",
-                },
-                "adjustment_scope": "separate Holm family per block; no study-wide guarantee",
-            },
-            "model": {
-                "size": 56,
-                "definition": "(block, family)",
-                "members": "7 generated models × 4 matched principal arms × 2 metrics",
-                "adjustment_scope": "separate Holm family per block; no study-wide guarantee",
-            },
-        }
-        manifest["versions"].update(
+    )
+    manifest["limitations"] = {
+        "D15": (
+            "Model training, MinT reconciliation errors, and evaluation use final revised "
+            "truth rather than as-of vintages. PI retains core's inherited learning-rate "
+            "look-ahead."
+        )
+    }
+    manifest["analysis_note"] = (
+        "Exploratory benchmark; v1 outcomes informed v2; no unadjusted primary."
+    )
+    identity = resume_summary.identity
+    manifest["execution"] = contract_json(identity)["runtime_provenance"]
+    manifest["execution_identity"] = contract_json(identity)
+    manifest["execution_identity_digest"] = execution_identity_digest(identity)
+    manifest["provenance"] = {
+        "config_sha256": identity.config_sha256,
+        "lockfile_sha256": identity.lockfile_sha256,
+    }
+    manifest["resume"] = {
+        "completed_batches": resume_summary.total_batches,
+        "resumed_batches": resume_summary.resumed_batches,
+        "generated_batches": resume_summary.generated_batches,
+        "total_batches": resume_summary.total_batches,
+    }
+    _runtime_event(staging, "publication-ready", destination=str(out), completion=False)
+    manifest["publication"] = {
+        "state": "ready",
+        "completion_evidence": "atomic no-replace rename returned successfully; reported externally",
+    }
+    manifest["artifacts"] = {
+        str(path.relative_to(staging)): file_sha256(path)
+        for path in sorted(staging.rglob("*"))
+        if path.is_file() and path != staging / "manifest.json"
+    }
+    (staging / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
+    _verify_final_batches(resume_summary)
+    current_sha = require_clean_git(repo)
+    if current_sha != initial_sha or current_sha != final_sha:
+        raise RuntimeError(
+            f"Git HEAD changed before publication: {initial_sha} -> {current_sha}"
+        )
+    _rename_noreplace(staging, out)
+    print(
+        _compact_json(
             {
-                package: importlib.metadata.version(distribution)
-                for package, distribution in {
-                    "darts": "darts",
-                    "torch": "torch",
-                    "lightning": "pytorch-lightning",
-                    "prophet": "prophet",
-                    "scikit_learn": "scikit-learn",
-                    "matplotlib": "matplotlib",
-                    "pyarrow": "pyarrow",
-                    "scipy": "scipy",
-                    "seaborn": "seaborn",
-                    "tqdm": "tqdm",
-                }.items()
-            }
-        )
-        manifest["execution"] = {
-            "device": "cpu",
-            "devices": 1,
-            "data_loader_workers": 0,
-            "deterministic_algorithms": True,
-        }
-        manifest["limitations"] = {
-            "D15": (
-                "Model training, MinT reconciliation errors, and evaluation use final revised "
-                "truth rather than as-of vintages. PI retains core's inherited learning-rate "
-                "look-ahead."
-            )
-        }
-        manifest["analysis_note"] = (
-            "Exploratory benchmark; v1 outcomes informed v2; no unadjusted primary."
-        )
-        if resume_summary is not None:
-            identity = resume_summary.identity
-            manifest["execution"] = contract_json(identity)["runtime_provenance"]
-            manifest["execution_identity"] = contract_json(identity)
-            manifest["execution_identity_digest"] = execution_identity_digest(identity)
-            manifest["provenance"] = {
-                "config_sha256": identity.config_sha256,
-                "lockfile_sha256": identity.lockfile_sha256,
-            }
-            manifest["resume"] = {
-                "completed_batches": resume_summary.total_batches,
-                "resumed_batches": resume_summary.resumed_batches,
-                "generated_batches": resume_summary.generated_batches,
-                "total_batches": resume_summary.total_batches,
-            }
-            _runtime_event(
-                staging, "publication-ready", destination=str(out), completion=False
-            )
-            manifest["publication"] = {
-                "state": "ready",
-                "completion_evidence": "atomic no-replace rename returned successfully; reported externally",
-            }
-            manifest["artifacts"] = {
-                str(path.relative_to(staging)): file_sha256(path)
-                for path in sorted(staging.rglob("*"))
-                if path.is_file() and path != staging / "manifest.json"
-            }
-        (staging / "manifest.json").write_text(
-            json.dumps(manifest, indent=2, default=str)
-        )
-        if resume_summary is not None:
-            _verify_final_batches(resume_summary)
-        current_sha = require_clean_git(repo)
-        if current_sha != initial_sha or current_sha != final_sha:
-            raise RuntimeError(
-                f"Git HEAD changed before publication: {initial_sha} -> {current_sha}"
-            )
-        _rename_noreplace(staging, out)
-        if resume_summary is not None:
-            print(
-                _compact_json(
-                    {
-                        "event": "publication-complete",
-                        "destination": str(out),
-                        "execution_identity_digest": execution_identity_digest(
-                            resume_summary.identity
-                        ),
-                    }
+                "event": "publication-complete",
+                "destination": str(out),
+                "execution_identity_digest": execution_identity_digest(
+                    resume_summary.identity
                 ),
-                flush=True,
-            )
-        return out
-    except BaseException:
-        if resume_summary is None:
-            shutil.rmtree(staging, ignore_errors=True)
-        raise
+            }
+        ),
+        flush=True,
+    )
+    return out
 
 
 @dataclass(frozen=True)
@@ -943,8 +906,8 @@ def _v2_execution_identity(
     cfg: RunConfig,
     forecast_cfg: ForecastConfig,
     plan: ForecastPlan,
-    config_path: Path,
-    repo: Path,
+    config_sha256: str,
+    lockfile_sha256: str,
     git_sha: str,
     input_sha256: str,
 ) -> ExecutionIdentity:
@@ -967,8 +930,8 @@ def _v2_execution_identity(
         "probabilistic-model-benchmarks-v2",
         cfg.run_id,
         git_sha,
-        file_sha256(config_path),
-        file_sha256(repo / "uv.lock"),
+        config_sha256,
+        lockfile_sha256,
         input_sha256,
         cfg.root_seed,
         forecast_cfg.models,
@@ -1010,6 +973,28 @@ def _evaluate_v2(
             os.environ["TQDM_DISABLE"] = previous
 
 
+def _registered_v2_digests(
+    config_path: Path, content: bytes, repo: Path
+) -> tuple[str, str]:
+    """Verify D32's canonical path and D33's registered launch inputs."""
+    registered = repo / "configs/model_benchmarks_v2.toml"
+    if config_path.absolute() != registered or config_path.resolve() != registered:
+        raise ValueError(f"benchmark v2 requires registered path {registered}")
+    config_digest = payload_digest(content)
+    if (
+        config_digest
+        != "18c326dfb661097c6aa701b6eda5f6f0ac149addbf4d87e32cd3862c95997602"
+    ):
+        raise ValueError(f"unregistered v2 config sha256: {config_digest}")
+    lock_digest = file_sha256(repo / "uv.lock")
+    if (
+        lock_digest
+        != "551bf39a924beed6236e2e8a778f7124b2e9e63f6a60ad5c51d0a9ee25453355"
+    ):
+        raise ValueError(f"unregistered v2 lock sha256: {lock_digest}")
+    return config_digest, lock_digest
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point; returns 0 on success."""
     parser = argparse.ArgumentParser(
@@ -1017,7 +1002,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("config", type=Path)
     config_path = parser.parse_args(argv).config
-    cfg = load_config(config_path)
+    config_bytes = config_path.read_bytes()
+    cfg = parse_config(config_bytes)
     if (cfg.output_dir / cfg.run_id).exists():
         raise FileExistsError(
             f"{cfg.output_dir / cfg.run_id} exists; choose a new run_id"
@@ -1028,11 +1014,12 @@ def main(argv: list[str] | None = None) -> int:
         if staging.exists() and getattr(cfg.benchmark, "protocol_version", 1) != 2:
             raise FileExistsError(f"{staging} exists; remove it or choose a new run_id")
         repo = Path(__file__).resolve().parents[2]
-        initial_git_sha = (
-            require_clean_git(repo)
-            if getattr(cfg.benchmark, "protocol_version", 1) == 2
-            else None
-        )
+        initial_git_sha = None
+        if getattr(cfg.benchmark, "protocol_version", 1) == 2:
+            config_digest, lock_digest = _registered_v2_digests(
+                config_path, config_bytes, repo
+            )
+            initial_git_sha = require_clean_git(repo)
         digest = file_sha256(cfg.data_path)
         if cfg.expected_sha256 is not None and digest != cfg.expected_sha256:
             raise ValueError(
@@ -1055,7 +1042,13 @@ def main(argv: list[str] | None = None) -> int:
                 actuals, reference.dates, reference.forecast_dates, forecast_cfg
             )
             identity = _v2_execution_identity(
-                cfg, forecast_cfg, plan, config_path, repo, initial_git_sha, digest
+                cfg,
+                forecast_cfg,
+                plan,
+                config_digest,
+                lock_digest,
+                initial_git_sha,
+                digest,
             )
             generated, _resume_summary = _generate_or_resume_v2(
                 plan,

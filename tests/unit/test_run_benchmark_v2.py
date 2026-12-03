@@ -85,93 +85,60 @@ def _result() -> BenchmarkResult:
     )
 
 
-def test_v2_writer_publishes_ten_tables_five_figures_manifest_last(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_legacy_writer_refuses_v2_before_staging(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
-    monkeypatch.setattr(run_module, "require_clean_git", lambda repo: "a" * 40)
     monkeypatch.setattr(
-        run_module,
-        "benchmark_figures",
-        lambda *args, **kwargs: {f"fig-{n}": plt.figure() for n in range(5)},
+        run_module, "require_clean_git", lambda repo: pytest.fail("Git accessed")
     )
-    result = _result()
-    out = write_benchmark_artifacts(
-        cfg, result, {"seed": {"spawn_key": [0]}}, "datahash"
+    with pytest.raises(ValueError, match="resumable"):
+        write_benchmark_artifacts(cfg, _result(), {}, "datahash")
+    assert not list(cfg.output_dir.glob("*"))
+
+
+@pytest.mark.parametrize(
+    "config_name", ["model_benchmarks.toml", "panel_leaves.toml", "us_hier.toml"]
+)
+def test_other_designs_cannot_claim_registered_v2_run_id(config_name):
+    from dataclasses import replace
+
+    cfg = run_module.load_config(Path("configs") / config_name)
+    with pytest.raises(ValueError, match="reserved"):
+        replace(cfg, run_id="model-benchmarks-v2")
+
+
+@pytest.mark.parametrize("fault", ["external", "config", "lock"])
+def test_first_launch_rejects_unregistered_files_before_git_or_data(
+    tmp_path, monkeypatch, fault
+):
+    import shutil
+
+    source = Path(run_module.__file__).resolve().parents[2]
+    repo = tmp_path / "repo"
+    config = repo / "configs/model_benchmarks_v2.toml"
+    config.parent.mkdir(parents=True)
+    shutil.copy(source / "configs/model_benchmarks_v2.toml", config)
+    lock = repo / "uv.lock"
+    shutil.copy(source / "uv.lock", lock)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(run_module, "__file__", str(repo / "src/hcp/run.py"))
+    monkeypatch.setattr(
+        run_module, "require_clean_git", lambda repo: pytest.fail("Git accessed")
     )
-
-    assert len(list(out.glob("*.parquet"))) == 10
-    assert len(list((out / "figures").glob("*.pdf"))) == 5
-    manifest = __import__("json").loads((out / "manifest.json").read_text())
-    assert manifest["initial_git_sha"] == "a" * 40
-    assert manifest["final_git_sha"] == manifest["initial_git_sha"]
-    assert manifest["git_sha"] == manifest["initial_git_sha"]
-    assert manifest["provenance"]["config_sha256"]
-    assert manifest["provenance"]["lockfile_sha256"]
-    assert manifest["families"]["hierarchy"]["size"] == 96
-    assert manifest["families"]["model"]["size"] == 56
-    assert "D15" in manifest["limitations"]
-    assert "v1 outcomes informed v2" in manifest["analysis_note"]
-    assert list(pd.read_parquet(out / "warnings.parquet").columns) == [
-        "category",
-        "message",
-        "source",
-        "model",
-        "node",
-        "origin",
-        "candidate",
-        "phase",
-        "count",
-    ]
-    assert list(pd.read_parquet(out / "quantile_repairs.parquet").columns) == [
-        "model",
-        "node",
-        "forecast_date",
-        "stage",
-        "before",
-        "after",
-        "count",
-    ]
-    assert not list(cfg.output_dir.glob(".*.partial"))
-
-
-def test_v2_writer_removes_only_owned_staging_when_destination_races(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = _cfg(tmp_path)
-    monkeypatch.setattr(run_module, "require_clean_git", lambda repo: "a" * 40)
-    monkeypatch.setattr(run_module, "benchmark_figures", lambda *args, **kwargs: {})
-    out = cfg.output_dir / cfg.run_id
-    sentinel = out / "other-process.txt"
-    original = run_module._rename_noreplace
-
-    def race(staging: Path, destination: Path) -> None:
-        destination.mkdir(parents=True)
-        sentinel.write_text("preserve")
-        original(staging, destination)
-
-    monkeypatch.setattr(run_module, "_rename_noreplace", race)
-    with pytest.raises(FileExistsError):
-        write_benchmark_artifacts(
-            cfg, _result(), {"seed": {"spawn_key": [0]}}, "datahash"
-        )
-    assert sentinel.read_text() == "preserve"
-    assert not list(cfg.output_dir.glob(".*.partial"))
-
-
-def test_v2_writer_rejects_sha_change_and_cleans_owned_staging(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = _cfg(tmp_path)
-    shas = iter(("a" * 40, "a" * 40, "b" * 40))
-    monkeypatch.setattr(run_module, "require_clean_git", lambda repo: next(shas))
-    monkeypatch.setattr(run_module, "benchmark_figures", lambda *args, **kwargs: {})
-    with pytest.raises(RuntimeError, match="HEAD changed"):
-        write_benchmark_artifacts(
-            cfg, _result(), {"seed": {"spawn_key": [0]}}, "datahash"
-        )
-    assert not (cfg.output_dir / cfg.run_id).exists()
-    assert not list(cfg.output_dir.glob(".*.partial"))
+    if fault == "external":
+        config = Path(shutil.copy(config, tmp_path))
+    else:
+        with (config if fault == "config" else lock).open("ab") as stream:
+            stream.write(b"\n# audit\n")
+    with pytest.raises(
+        ValueError,
+        match={
+            "external": "registered path",
+            "config": "config sha256",
+            "lock": "lock sha256",
+        }[fault],
+    ):
+        run_module.main([str(config)])
+    assert not (repo / "results").exists()
 
 
 def _cuda_torch(
@@ -1178,6 +1145,26 @@ def test_finalize_publishes_verified_evidence_and_hashes_manifest_last(
         manifest["execution"]
         == run_module.contract_json(summary.identity)["runtime_provenance"]
     )
+    assert list(pd.read_parquet(out / "warnings.parquet").columns) == [
+        "category",
+        "message",
+        "source",
+        "model",
+        "node",
+        "origin",
+        "candidate",
+        "phase",
+        "count",
+    ]
+    assert list(pd.read_parquet(out / "quantile_repairs.parquet").columns) == [
+        "model",
+        "node",
+        "forecast_date",
+        "stage",
+        "before",
+        "after",
+        "count",
+    ]
     assert manifest["resume"] == {
         "completed_batches": 4,
         "resumed_batches": 0,

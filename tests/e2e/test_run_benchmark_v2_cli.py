@@ -31,8 +31,6 @@ def test_v2_cli_writes_all_models_cells_tables_and_manifest(
 ) -> None:
     file_hashes = {
         "deaths.csv": "cb4dccfd21d6c08b1247aa9a7c6a8d93f7c373871526cfcb4860df884b54ac06",
-        "model_benchmarks_v2.toml": "c" * 64,
-        "uv.lock": "d" * 64,
     }
     cfg = RunConfig(
         run_id="model-benchmarks-v2",
@@ -47,7 +45,7 @@ def test_v2_cli_writes_all_models_cells_tables_and_manifest(
         lr_grid=(0.1,),
         benchmark={"protocol_version": 2},
     )
-    monkeypatch.setattr(run_module, "load_config", lambda path: cfg)
+    monkeypatch.setattr(run_module, "parse_config", lambda content: cfg)
     git_checks = []
 
     def checked_git(repo):
@@ -265,7 +263,7 @@ def test_v2_cli_writes_all_models_cells_tables_and_manifest(
 
     monkeypatch.setattr(run_module, "_rename_noreplace", observe_publish)
 
-    assert run_module.main([str(tmp_path / "config.toml")]) == 0
+    assert run_module.main(["configs/model_benchmarks_v2.toml"]) == 0
 
     out = cfg.output_dir / cfg.run_id
     assert len(pd.read_parquet(out / "metrics.parquet")) == 96
@@ -392,17 +390,23 @@ def test_cli_resumes_after_two_batches_before_evaluating(tmp_path, monkeypatch, 
         output_dir=tmp_path / "results",
     )
     real_hash = run_module.file_sha256
-    monkeypatch.setattr(
-        run_module,
-        "file_sha256",
-        lambda path: (
-            cfg.expected_sha256 if Path(path) == cfg.data_path else real_hash(path)
-        ),
-    )
+    lock_reads = []
+
+    def launch_hash(path):
+        if path == cfg.data_path:
+            return cfg.expected_sha256
+        if Path(path).name == "uv.lock":
+            lock_reads.append(path)
+            # A second read in the same launch would supply different bytes.
+            if len(lock_reads) > 1:
+                return "0" * 64
+        return real_hash(path)
+
+    monkeypatch.setattr(run_module, "file_sha256", launch_hash)
     forecast_cfg = ForecastConfig(models=("deepar",), root_seed=cfg.root_seed)
     dates = pd.date_range("2020-01-04", periods=70, freq="7D").to_numpy()
     actuals = ActualPanel(dates, ("us", "aa"), np.ones((2, 70)), np.ones((2, 70), bool))
-    monkeypatch.setattr(run_module, "load_config", lambda path: cfg)
+    monkeypatch.setattr(run_module, "parse_config", lambda content: cfg)
     monkeypatch.setattr(run_module, "require_clean_git", lambda repo: "a" * 40)
     monkeypatch.setattr(run_module, "read_forecasts", lambda path: pd.DataFrame())
     monkeypatch.setattr(run_module, "canonical_actuals", lambda frame: actuals)
@@ -462,6 +466,7 @@ def test_cli_resumes_after_two_batches_before_evaluating(tmp_path, monkeypatch, 
     assert not (cfg.output_dir / cfg.run_id).exists()
     workdir = cfg.output_dir / f".{cfg.run_id}.partial"
     assert len(list(workdir.glob("batches/*/*.batch"))) == 2
+    lock_reads.clear()
     interrupted = False
     calls.clear()
     assert run_module.main(["configs/model_benchmarks_v2.toml"]) == 0
@@ -470,6 +475,13 @@ def test_cli_resumes_after_two_batches_before_evaluating(tmp_path, monkeypatch, 
     out = cfg.output_dir / cfg.run_id
     assert out.exists() and not workdir.exists()
     manifest = json.loads((out / "manifest.json").read_text())
+    assert len(lock_reads) == 1
+    assert manifest["execution_identity"]["lockfile_sha256"] == real_hash(
+        Path("uv.lock")
+    )
+    assert manifest["execution_identity"]["config_sha256"] == real_hash(
+        Path("configs/model_benchmarks_v2.toml")
+    )
     assert manifest["resume"] == {
         "completed_batches": 4,
         "resumed_batches": 2,

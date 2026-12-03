@@ -140,6 +140,12 @@ class RunConfig:
                 else BenchmarkSettings
             )
             object.__setattr__(self, "benchmark", settings_type(**self.benchmark))
+        if self.run_id == "model-benchmarks-v2" and not isinstance(
+            self.benchmark, BenchmarkV2Settings
+        ):
+            raise ValueError(
+                "model-benchmarks-v2 is reserved for benchmark protocol v2"
+            )
         if self.design not in ("us", "panel", "benchmark"):
             raise ValueError(
                 f"design must be 'us', 'panel', or 'benchmark', got {self.design!r}"
@@ -234,8 +240,19 @@ def load_config(path: Path) -> RunConfig:
     Raises:
         ValueError: On unknown or missing keys, or invalid values.
     """
-    with Path(path).open("rb") as handle:
-        values = tomllib.load(handle)
+    return parse_config(Path(path).read_bytes())
+
+
+def parse_config(content: bytes) -> RunConfig:
+    """Parse and validate a snapshot of a UTF-8 TOML configuration.
+
+    Args:
+        content: Exact bytes of the configuration file.
+
+    Returns:
+        Validated run configuration.
+    """
+    values = tomllib.loads(content.decode("utf-8"))
     try:
         if "benchmark" in values:
             settings_type = (
